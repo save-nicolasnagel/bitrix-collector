@@ -3,7 +3,7 @@ import pandas as pd
 import requests
 import logging
 
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Any, Optional
 from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
@@ -58,6 +58,25 @@ class BitrixCollector:
         self.session.mount('http://', adapter)
         self.session.mount('https://', adapter)
 
+    def start(self) -> None:
+        """Inicia a Pipeline de Dados."""
+        logger.info('Iniciando Pipeline de Dados...')
+
+        start_date = datetime.now()
+        try:
+            data = self.get_data()
+            data = self.transform_data(data)
+            data = self.load_data(data)
+
+            end_time = datetime.now()
+            pipeline_time = (end_time - start_date).total_seconds()
+
+            logger.info(f'Pipeline concluída com sucesso em {pipeline_time:.2f}s')
+
+        except Exception as e:
+            logger.error(f'Erro ao executar a Pipeline: {str(e)}')
+            raise
+
     def get_data(self) -> Dict[str, Any]:
         """
         Coleta os Dados do Bitrix e salva em um 
@@ -94,7 +113,7 @@ class BitrixCollector:
             data (Dict[str, Any]): Dicionário com nome do arquivo e conteúdo.
 
         Returns:
-            Dict(str, Any): Dicionário com nome do arquivo e dados transformados
+            Dict(str, Any): Dicionário com nome do arquivo e dados transformados.
         """
         logger.info('Iniciando transformação de Dados...')
 
@@ -122,20 +141,28 @@ class BitrixCollector:
         return transformed_data
 
     def load_data(self, transformed_data: Dict[str, Any]) -> None:
+        """Insere os Dados no Banco de Dados.
+        
+        Args:
+            transformed_data (Dict[str, Any]): Dicionário com nome do arquivo e dados transformados
+
+        Returns:
+            None: Mensagem de sucesso, se erro, mensagem de erro.
+        """
         logger.info('Inserindo Dados no Banco de Dados...')
 
         if not transformed_data or transformed_data is None:
             logger.warning('Inserção cancelada, nenhum dado foi passado.')
             raise ValueError('transformed_data não pode estar vazio ou ser None.')
         
+        BR_TZ = timezone(timedelta(hours=-3))
+        
         try:
             for name, content in transformed_data.items():
                 table_name = f'raw_{name}'
                 df = pd.DataFrame(content)
-                df['inserted_at'] = datetime.now()
+                df['inserted_at'] = datetime.now(timezone.utc).astimezone(BR_TZ)
                 self.db_conn.insert_data(df, table_name)
-
-                logger.info(f'{len(df)} registros inseridos em: {table_name}')
 
         except Exception as e:
             logger.error(f'Erro ao Inserir Dados: {str(e)}')
