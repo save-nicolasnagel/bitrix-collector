@@ -7,7 +7,9 @@ from typing import Dict, List, Any
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 
-from requests.exceptions import HTTPError, ConnectionError
+from requests.exceptions import HTTPError
+
+from src.database.db_connection import AzureDataBase
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +24,8 @@ class APICollector:
     """Classe Responsável por fazer a coleta dos arquivos do Bitrix."""
 
     def __init__(self) -> None:
+
+        self.db_conn = AzureDataBase()
         
         self.server_adress = os.getenv('SERVER_ADDRESS')
         self.relative_path = os.getenv('RELATIVE_PATH')
@@ -53,7 +57,7 @@ class APICollector:
 
             return data
         
-        except requests.HTTPError as e:
+        except HTTPError as e:
             logger.error(f'Erro ao coletar dados da API: {str(e)}')
             raise
 
@@ -76,16 +80,16 @@ class APICollector:
             logger.error(f'Erro ao transformar arquivo: {str(e)}')
             raise
 
-    def load_data(self, data: pd.DataFrame) -> None:
-        pass
+    def load_data(self, data: pd.DataFrame, table_name: str) -> None:
+        logger.info('Preparando Dados para Inserção no Banco...')
 
-if __name__ == '__main__':
-    
-    collecor = APICollector()
+        if data is None or data.empty:
+            logger.warning('Operação Cancelada, nenhum dado foi passado.')
+            raise ValueError('data não pode estar vazio ou ser None.')
+        
+        try:
+            self.db_conn.insert_data(data, table_name)
 
-    tables = ['crm_deal_stage_history']
-    
-    for table in tables:
-        data = collecor.extract_data(table)
-        df = collecor.transform_data(data)
-        print(df)
+        except Exception as e:
+            logger.error(f'Erro ao preparar Dados: {str(e)}')
+            raise
